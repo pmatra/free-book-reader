@@ -1,11 +1,35 @@
-(() => {
+(turnPage => {
+  const documents = [document];
+  for (let i = 0; i < documents.length && i < 12; i++) {
+    for (const frame of documents[i].querySelectorAll('iframe')) {
+      if (frame.getBoundingClientRect().height < 1) continue;
+      try {
+        if (frame.contentDocument && !documents.includes(frame.contentDocument)) documents.push(frame.contentDocument);
+      } catch (_) {}
+    }
+  }
+  const readerChrome = 'ion-footer.reader-footer, .fixed-book-title, .top-chrome__book-title, [class*="kr-chevron-container"]';
+  const visible = element => [...element.getClientRects()].some(r => r.width > 0 && r.height > 0);
+  const hasReader = documents.some(doc => [...doc.querySelectorAll(readerChrome)].some(visible));
   if (location.origin !== 'https://read.amazon.com' ||
-      (!new URLSearchParams(location.search).get('asin') &&
+      (!hasReader && !new URLSearchParams(location.search).get('asin') &&
        !/^\/reader(?:\/|$)/.test(location.pathname))) return {state:'library'};
+
+  if (turnPage) {
+    const next = '[aria-label="next page" i], [class*="page-turn-area-right"], [class*="pageTurnAreaRight"], [class*="kr-chevron-container-right"]';
+    for (const doc of documents) {
+      for (const control of doc.querySelectorAll(next)) {
+        if (!visible(control) || control.closest('[disabled],[aria-disabled="true"],[inert]')) continue;
+        control.click();
+        return {turned:true};
+      }
+    }
+    return {turned:false};
+  }
 
   const parts = [];
   let characters = 0;
-  const excluded = 'script,style,noscript,input,textarea,select,button,nav,header,footer,[aria-hidden="true"],[role="button"],[role="dialog"]';
+  const excluded = 'ion-footer,ion-header,ion-toolbar,.fixed-book-title,.top-chrome__book-title,[data-testid="footer"],script,style,noscript,input,textarea,select,button,nav,header,footer,[aria-hidden="true"],[role="button"],[role="dialog"]';
   const intersect = (a,b) => ({left:Math.max(a.left,b.left),top:Math.max(a.top,b.top),
       right:Math.min(a.right,b.right),bottom:Math.min(a.bottom,b.bottom)});
   const inside = (a,b) => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
@@ -55,4 +79,4 @@
   collect(document,{left:0,top:0,right:innerWidth,bottom:innerHeight},0);
   const text = parts.join(' ').trim();
   return text.length >= 40 ? {state:'text',text} : {state:'unavailable'};
-})();
+})

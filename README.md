@@ -6,7 +6,7 @@ An Android reader that uses installed offline text-to-speech voices for local bo
 
 1. Select Kindle online, sign in on Amazon, and open a book from your library. Browsing requires a network connection.
 2. Tap Read page after the page renders. When Kindle exposes no usable page text, the app scans the visible book page with bundled on-device text recognition for Latin-script languages. Speech uses an installed offline Android voice.
-3. Turn the page using Kindle's controls, then tap Read page again. The app reports when it sees the same text twice. Use Stop to interrupt narration.
+3. Enable Read next page automatically to continue when a visible next-page control is available. You can also turn pages in Kindle and tap Read page yourself. The app reports when it sees the same text twice. Use Stop to interrupt narration.
 4. To check compatibility, try several adjacent pages in at least two books and compare what is spoken with what is shown. If the page contains no detectable text, try selecting a passage and tapping Read page again.
 
 Amazon handles sign-in inside the web view. The app does not save narrated Kindle text to its local book library.

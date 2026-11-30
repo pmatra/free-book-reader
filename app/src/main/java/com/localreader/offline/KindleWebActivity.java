@@ -27,6 +27,8 @@ public final class KindleWebActivity extends Activity {
     private static final String LIBRARY = "https://read.amazon.com/";
     private WebView web;
     private TextView status;
+    private CheckBox continuous;
+    private boolean awaitingNewText;
     private TextToSpeech speech;
     private Voice voice;
     private String script, lastPage = "";
@@ -45,6 +47,9 @@ public final class KindleWebActivity extends Activity {
             stopReading();
             status.setText("Stopped. Tap Read page to start again.");
         });
+        continuous = new CheckBox(this);
+        continuous.setText("Read next page automatically");
+        screen.addView(continuous);
         status = new TextView(this);
         status.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
         screen.addView(status);
@@ -134,6 +139,10 @@ public final class KindleWebActivity extends Activity {
             @Override public void onDone(String id) {
                 runOnUiThread(() -> {
                     if (!isDestroyed() && id.equals(request + ":last")) {
+                        if (continuous.isChecked()) {
+                            turnPage();
+                            return;
+                        }
                         status.setText("Page finished. Turn the Kindle page, then tap Read page.");
                     }
                 });
@@ -149,15 +158,36 @@ public final class KindleWebActivity extends Activity {
         });
     }
 
+    private void turnPage() {
+        int current = request;
+        if (!isCurrent(current)) return;
+        web.evaluateJavascript(script + "(true)", json -> {
+            if (!isCurrent(current)) return;
+            if (!"{\"turned\":true}".equals(json)) {
+                status.setText("No available next-page control. Turn the page in Kindle to continue.");
+                return;
+            }
+            awaitingNewText = true;
+            status.setText("Waiting for the next Kindle page...");
+            web.postDelayed(() -> {
+                if (isCurrent(current) && continuous.isChecked()) detectPage();
+            }, 1500);
+        });
+    }
+
     private void readPage() {
         stopReading();
+        detectPage();
+    }
+
+    private void detectPage() {
         if (!kindleOrigin() || script == null) {
             status.setText("Open a book from the online Kindle library first.");
             return;
         }
         int current = request;
         status.setText("Checking the visible Kindle page...");
-        web.evaluateJavascript(script, json -> {
+        web.evaluateJavascript(script + "(false)", json -> {
             if (!isCurrent(current)) return;
             try {
                 JSONObject page = new JSONObject(json);
@@ -229,6 +259,11 @@ public final class KindleWebActivity extends Activity {
             return;
         }
         boolean repeated = text.equals(lastPage);
+        if (awaitingNewText && repeated) {
+            status.setText("The page text has not changed. Tap Read page when the next page is visible.");
+            return;
+        }
+        awaitingNewText = false;
         lastPage = text;
         narrate(text, repeated, scanned);
     }
@@ -257,6 +292,7 @@ public final class KindleWebActivity extends Activity {
 
     private void stopReading() {
         request++;
+        awaitingNewText = false;
         if (speech != null) speech.stop();
     }
 
