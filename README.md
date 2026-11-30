@@ -1,21 +1,20 @@
-# Offline Reader
+# Free Book Reader
 
-A native Android prototype that reads imported books with installed offline Android voices. It keeps the current book and its listening position on the device. Importing another book replaces the current book in Offline Reader.
+An Android reader that uses installed offline text-to-speech voices for local books and visible text from supported Kindle web pages.
 
-## Build and install
+## Kindle online
 
-Open this folder in Android Studio using JDK 17 and Android SDK Platform 35. Let Gradle sync, then connect your Android phone and select Run. You can also build the debug APK with Gradle 8.9 using gradle :app:assembleDebug.
+1. Select Kindle online, sign in on Amazon, and open a book from your library. Browsing requires a network connection.
+2. Tap Read page after the page renders. Kindle may expose selectable text, visible HTML text, or no usable text depending on the book. Speech uses an installed offline Android voice.
+3. Turn the page using Kindle's controls, then tap Read page again. The app reports when it sees the same text twice. Use Stop to interrupt narration.
+4. To check compatibility, try several adjacent pages in at least two books and compare what is spoken with what is shown. If the page contains no detectable text, try selecting a passage and tapping Read page again.
 
-Android 8 or newer is required. EPUB and UTF-8 TXT work on supported Android versions. PDF import needs Android 15 or newer and a PDF with selectable text.
+Amazon handles sign-in inside the web view. The app does not save narrated Kindle text to its local book library.
 
-## Bring books from Kindle
+## Local files
 
-- For personal books, choose Import file and select the original EPUB, PDF, or TXT from Downloads or another folder you can browse in Files.
-- For eligible Amazon purchases, download the EPUB or PDF from Manage Your Content and Devices in your browser. Then tap Import Kindle document to open Downloads. Android keeps the Kindle app's private downloads outside the file picker.
-- For compatible titles available only in Kindle, open the book there and choose Aa > More > Assistive Reader.
+Use Import file for EPUB and UTF-8 TXT on Android 8 and later. Text-based PDF files require Android 15 or later. Choose an installed offline voice, then press Play.
 
-Choose an installed offline voice and press Play. If the list is empty, install voice data under your phone's text-to-speech settings, then reopen Offline Reader. On-device playback can be checked in airplane mode.
+## Build
 
-## Build the APK on GitHub
-
-Push this project's contents to the root of a GitHub repository with Actions enabled. The Build Android APK workflow runs on push and can also be started from the Actions tab. Open the successful run and download OfflineReader-APK under Artifacts, then extract app-debug.apk.
+Open this folder in Android Studio using JDK 17 and Android SDK Platform 35. Use Gradle 8.9 and run gradle :app:assembleDebug, or download FreeBookReader-APK from a successful GitHub Actions run.

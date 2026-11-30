@@ -38,11 +38,11 @@ public final class ReaderActivity extends Activity {
         screen.setPadding(padding, padding, padding, padding);
         screen.setBackgroundColor(Color.rgb(246, 244, 236));
         setContentView(screen);
-        screen.addView(label("Offline Reader", 29));
+        screen.addView(label("Free Book Reader", 29));
 
         LinearLayout sources = row(screen);
         button(sources, "Import file", this::pickBook);
-        button(sources, "Import Kindle document", this::pickKindleDocument);
+        button(sources, "Kindle online", this::openKindle);
         title = label("", 21);
         screen.addView(title);
         status = label("Loading offline voices...", 14);
@@ -123,22 +123,20 @@ public final class ReaderActivity extends Activity {
         return adapter;
     }
 
-    private void pickKindleDocument() {
-        Uri downloads = android.provider.DocumentsContract.buildDocumentUri(
-                "com.android.externalstorage.documents", "primary:Download");
-        pickBook(downloads);
+    private void openKindle() {
+        pause();
+        Intent kindle = new Intent(this, KindleWebActivity.class);
+        int selected = voicePicker.getSelectedItemPosition();
+        if (selected >= 0 && selected < voices.size()) {
+            kindle.putExtra("voice", voices.get(selected).getName());
+        }
+        kindle.putExtra("rate", rate);
+        startActivity(kindle);
     }
 
-        private void pickBook() {
-        pickBook(null);
-    }
-
-    private void pickBook(Uri initialFolder) {
+    private void pickBook() {
         Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
                 .addCategory(Intent.CATEGORY_OPENABLE);
-        if (initialFolder != null) {
-            picker.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, initialFolder);
-        }
         startActivityForResult(picker, PICK_BOOK);
     }
 

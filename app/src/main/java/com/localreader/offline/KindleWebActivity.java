@@ -1,0 +1,219 @@
+package com.localreader.offline;
+
+import android.app.Activity;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.os.Bundle;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
+import android.webkit.*;
+import android.widget.*;
+import org.json.JSONException;
+import org.json.JSONObject;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+public final class KindleWebActivity extends Activity {
+    private static final String LIBRARY = "https://read.amazon.com/";
+    private WebView web;
+    private TextView status;
+    private TextToSpeech speech;
+    private Voice voice;
+    private String script, lastPage = "";
+    private int request;
+    private boolean speaking;
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        LinearLayout screen = new LinearLayout(this);
+        screen.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout controls = new LinearLayout(this);
+        screen.addView(controls);
+        button(controls, "Library", () -> web.loadUrl(LIBRARY));
+        button(controls, "Read page", this::readPage);
+        button(controls, "Stop", this::stopReading);
+        status = new TextView(this);
+        status.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        screen.addView(status);
+        status.setText("Sign in to Amazon and open a book to test narration.");
+        web = new WebView(this);
+        screen.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(screen);
+        try (InputStream file = getResources().openRawResource(R.raw.kindle_page);
+             ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            for (int count; (count = file.read(buffer)) != -1;) bytes.write(buffer, 0, count);
+            script = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+        } catch (IOException error) {
+            status.setText("Could not load the page text test.");
+        }
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest link) {
+                return link.isForMainFrame() && !amazonSite(link.getUrl());
+            }
+
+            @Override public void onPageStarted(WebView view, String url, Bitmap icon) {
+                stopReading();
+                lastPage = "";
+            }
+
+            @Override public void onReceivedError(WebView view, WebResourceRequest page, WebResourceError error) {
+                if (page.isForMainFrame()) status.setText("Kindle could not load. Check your connection and tap Library.");
+            }
+        });
+        speech = new TextToSpeech(this, result -> web.post(() -> configureVoice(result)));
+        web.loadUrl(LIBRARY);
+    }
+
+    private void button(LinearLayout controls, String label, Runnable action) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setOnClickListener(view -> action.run());
+        controls.addView(button, new LinearLayout.LayoutParams(0, -2, 1));
+    }
+
+    private static boolean amazonSite(Uri uri) {
+        return "https".equals(uri.getScheme()) && (uri.getPort() == -1 || uri.getPort() == 443)
+                && ("read.amazon.com".equals(uri.getHost()) || "www.amazon.com".equals(uri.getHost())
+                || "amazon.com".equals(uri.getHost()));
+    }
+
+    private boolean kindleOrigin() {
+        String url = web.getUrl();
+        if (url == null) return false;
+        Uri uri = Uri.parse(url);
+        return amazonSite(uri) && "read.amazon.com".equals(uri.getHost());
+    }
+
+    private void configureVoice(int result) {
+        if (isDestroyed() || result != TextToSpeech.SUCCESS) return;
+        Set<Voice> voices = speech.getVoices();
+        if (voices == null) return;
+        String preferred = getIntent().getStringExtra("voice");
+        List<Voice> ranked = new ArrayList<>();
+        for (Voice option : voices) {
+            if (!option.isNetworkConnectionRequired() && (option.getFeatures() == null
+                    || !option.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))) {
+                ranked.add(option);
+            }
+        }
+        ranked.sort(Comparator.comparingInt((Voice option) -> {
+            if (option.getName().equals(preferred)) return 0;
+            if (option.getLocale().equals(Locale.getDefault())) return 1;
+            if (option.getLocale().getLanguage().equals(Locale.getDefault().getLanguage())) return 2;
+            return 3;
+        }).thenComparing(Voice::getName));
+        for (Voice option : ranked) {
+            if (speech.setVoice(option) == TextToSpeech.SUCCESS) {
+                voice = option;
+                break;
+            }
+        }
+        speech.setSpeechRate(getIntent().getFloatExtra("rate", 1f));
+        speech.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+            @Override public void onStart(String id) {}
+            @Override public void onDone(String id) {
+                runOnUiThread(() -> {
+                    if (!isDestroyed() && id.equals(request + ":last")) {
+                        speaking = false;
+                        status.setText("Page finished. Turn the Kindle page, then tap Read page.");
+                    }
+                });
+            }
+            @Override public void onError(String id) {
+                runOnUiThread(() -> {
+                    if (!isDestroyed() && id.startsWith(request + ":")) {
+                        stopReading();
+                        status.setText("The offline voice could not play this page.");
+                    }
+                });
+            }
+        });
+    }
+
+    private void readPage() {
+        stopReading();
+        if (!kindleOrigin() || script == null) {
+            status.setText("Open a book from the online Kindle library first.");
+            return;
+        }
+        int current = request;
+        status.setText("Checking the visible Kindle page...");
+        web.evaluateJavascript(script, json -> {
+            if (isDestroyed() || current != request || !kindleOrigin()) return;
+            try {
+                JSONObject page = new JSONObject(json);
+                String text = page.optString("text");
+                if ("library".equals(page.optString("state"))) {
+                    status.setText("Open a book from the online Kindle library first.");
+                } else if (text.isEmpty()) {
+                    status.setText("No readable page text found. Wait for the page to settle and retry, or select a passage if Kindle allows it.");
+                } else if (voice == null) {
+                    status.setText("Page text found. Install an offline Android voice to listen.");
+                } else {
+                    boolean repeated = text.equals(lastPage);
+                    lastPage = text;
+                    narrate(text, repeated);
+                }
+            } catch (JSONException | NullPointerException error) {
+                status.setText("The page changed or is still loading. Tap Read page again.");
+            }
+        });
+    }
+
+    private void narrate(String text, boolean repeated) {
+        status.setText(repeated ? "Reading the same detected text again."
+                : "Reading " + text.length() + " detected characters aloud.");
+        speaking = true;
+        int max = Math.min(900, TextToSpeech.getMaxSpeechInputLength());
+        for (int start = 0; start < text.length();) {
+            int end = Math.min(start + max, text.length());
+            if (end < text.length()) {
+                int space = text.lastIndexOf(' ', end);
+                if (space > start) end = space + 1;
+                else if (Character.isLowSurrogate(text.charAt(end))) end--;
+            }
+            String id = request + ":" + (end == text.length() ? "last" : start);
+            if (speech.speak(text.substring(start, end), TextToSpeech.QUEUE_ADD, null, id)
+                    != TextToSpeech.SUCCESS) {
+                stopReading();
+                status.setText("The offline voice could not play this page.");
+                return;
+            }
+            start = end;
+        }
+    }
+
+    private void stopReading() {
+        request++;
+        if (speech != null) speech.stop();
+        if (speaking) status.setText("Reading stopped.");
+        speaking = false;
+    }
+
+    @Override protected void onStop() {
+        stopReading();
+        super.onStop();
+    }
+
+    @Override public void onBackPressed() {
+        if (web.canGoBack()) web.goBack();
+        else super.onBackPressed();
+    }
+
+    @Override protected void onDestroy() {
+        request++;
+        if (speech != null) speech.shutdown();
+        ((LinearLayout) web.getParent()).removeView(web);
+        web.destroy();
+        super.onDestroy();
+    }
+}
