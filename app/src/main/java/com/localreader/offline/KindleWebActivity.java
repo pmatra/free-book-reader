@@ -2,6 +2,14 @@ package com.localreader.offline;
 
 import android.app.Activity;
 import android.graphics.Bitmap;
+import android.graphics.Rect;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.PixelCopy;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 import android.net.Uri;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
@@ -23,7 +31,7 @@ public final class KindleWebActivity extends Activity {
     private Voice voice;
     private String script, lastPage = "";
     private int request;
-    private boolean speaking;
+    private TextRecognizer recognizer;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -33,7 +41,10 @@ public final class KindleWebActivity extends Activity {
         screen.addView(controls);
         button(controls, "Library", () -> web.loadUrl(LIBRARY));
         button(controls, "Read page", this::readPage);
-        button(controls, "Stop", this::stopReading);
+        button(controls, "Stop", () -> {
+            stopReading();
+            status.setText("Stopped. Tap Read page to start again.");
+        });
         status = new TextView(this);
         status.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
         screen.addView(status);
@@ -123,7 +134,6 @@ public final class KindleWebActivity extends Activity {
             @Override public void onDone(String id) {
                 runOnUiThread(() -> {
                     if (!isDestroyed() && id.equals(request + ":last")) {
-                        speaking = false;
                         status.setText("Page finished. Turn the Kindle page, then tap Read page.");
                     }
                 });
@@ -148,20 +158,16 @@ public final class KindleWebActivity extends Activity {
         int current = request;
         status.setText("Checking the visible Kindle page...");
         web.evaluateJavascript(script, json -> {
-            if (isDestroyed() || current != request || !kindleOrigin()) return;
+            if (!isCurrent(current)) return;
             try {
                 JSONObject page = new JSONObject(json);
                 String text = page.optString("text");
                 if ("library".equals(page.optString("state"))) {
                     status.setText("Open a book from the online Kindle library first.");
                 } else if (text.isEmpty()) {
-                    status.setText("No readable page text found. Wait for the page to settle and retry, or select a passage if Kindle allows it.");
-                } else if (voice == null) {
-                    status.setText("Page text found. Install an offline Android voice to listen.");
+                    scanVisiblePage(current);
                 } else {
-                    boolean repeated = text.equals(lastPage);
-                    lastPage = text;
-                    narrate(text, repeated);
+                    readDetectedText(text, false);
                 }
             } catch (JSONException | NullPointerException error) {
                 status.setText("The page changed or is still loading. Tap Read page again.");
@@ -169,10 +175,67 @@ public final class KindleWebActivity extends Activity {
         });
     }
 
-    private void narrate(String text, boolean repeated) {
+    private boolean isCurrent(int current) {
+        return !isDestroyed() && current == request && kindleOrigin();
+    }
+
+    private void scanVisiblePage(int current) {
+        Rect visible = new Rect();
+        if (!web.getLocalVisibleRect(visible) || visible.width() < 2 || visible.height() < 2) {
+            status.setText("The Kindle page is not visible. Open a book and try again.");
+            return;
+        }
+        int[] location = new int[2];
+        web.getLocationInWindow(location);
+        visible.offset(location[0], location[1]);
+        float scale = Math.min(1f, 1800f / Math.max(visible.width(), visible.height()));
+        Bitmap image = Bitmap.createBitmap(Math.max(1, Math.round(visible.width() * scale)),
+                Math.max(1, Math.round(visible.height() * scale)), Bitmap.Config.ARGB_8888);
+        status.setText("Scanning the visible page on your device...");
+        try {
+            PixelCopy.request(getWindow(), visible, image, result -> {
+                if (!isCurrent(current) || result != PixelCopy.SUCCESS) {
+                    image.recycle();
+                    if (isCurrent(current)) status.setText("The visible page could not be captured.");
+                    return;
+                }
+                if (recognizer == null) {
+                    recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+                }
+                recognizer.process(InputImage.fromBitmap(image, 0)).addOnCompleteListener(task -> {
+                    image.recycle();
+                    if (!isCurrent(current)) return;
+                    if (!task.isSuccessful()) {
+                        status.setText("The on-device page scan failed. Tap Read page to retry.");
+                        return;
+                    }
+                    String text = task.getResult().getText().trim().replaceAll("\\s+", " ");
+                    if (text.length() < 8) {
+                        status.setText("No readable text found. Wait for the book page to load and try again.");
+                    } else {
+                        readDetectedText(text, true);
+                    }
+                });
+            }, new Handler(Looper.getMainLooper()));
+        } catch (IllegalArgumentException error) {
+            image.recycle();
+            status.setText("The visible page could not be captured.");
+        }
+    }
+
+    private void readDetectedText(String text, boolean scanned) {
+        if (voice == null) {
+            status.setText("Page text found. Install an offline Android voice to listen.");
+            return;
+        }
+        boolean repeated = text.equals(lastPage);
+        lastPage = text;
+        narrate(text, repeated, scanned);
+    }
+
+    private void narrate(String text, boolean repeated, boolean scanned) {
         status.setText(repeated ? "Reading the same detected text again."
-                : "Reading " + text.length() + " detected characters aloud.");
-        speaking = true;
+                : "Reading " + text.length() + (scanned ? " scanned" : " detected") + " characters aloud.");
         int max = Math.min(900, TextToSpeech.getMaxSpeechInputLength());
         for (int start = 0; start < text.length();) {
             int end = Math.min(start + max, text.length());
@@ -195,8 +258,6 @@ public final class KindleWebActivity extends Activity {
     private void stopReading() {
         request++;
         if (speech != null) speech.stop();
-        if (speaking) status.setText("Reading stopped.");
-        speaking = false;
     }
 
     @Override protected void onStop() {
@@ -212,6 +273,7 @@ public final class KindleWebActivity extends Activity {
     @Override protected void onDestroy() {
         request++;
         if (speech != null) speech.shutdown();
+        if (recognizer != null) recognizer.close();
         ((LinearLayout) web.getParent()).removeView(web);
         web.destroy();
         super.onDestroy();
