@@ -42,7 +42,7 @@ public final class ReaderActivity extends Activity {
 
         LinearLayout sources = row(screen);
         button(sources, "Import file", this::pickBook);
-        button(sources, "Kindle account", this::kindle);
+        button(sources, "Import Kindle document", this::pickKindleDocument);
         title = label("", 21);
         screen.addView(title);
         status = label("Loading offline voices...", 14);
@@ -123,29 +123,26 @@ public final class ReaderActivity extends Activity {
         return adapter;
     }
 
-    private void kindle() {
-        new AlertDialog.Builder(this)
-                .setTitle("Kindle account")
-                .setMessage("Sign in on Amazon to find eligible EPUB or PDF downloads. Then use Import file here. For books available only inside Kindle, open the book in Kindle and look under Aa > More > Assistive Reader.")
-                .setPositiveButton("Open Amazon", (dialog, which) -> {
-                    try {
-                        startActivity(new Intent(Intent.ACTION_VIEW,
-                                Uri.parse("https://www.amazon.com/hz/mycd/digital-console/contentlist/booksAll/dateDsc")));
-                    } catch (ActivityNotFoundException error) {
-                        status.setText("Open Manage Your Content and Devices in your browser.");
-                    }
-                })
-                .setNegativeButton("Close", null)
-                .show();
+    private void pickKindleDocument() {
+        Uri downloads = android.provider.DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents", "primary:Download");
+        pickBook(downloads);
     }
 
-    private void pickBook() {
+        private void pickBook() {
+        pickBook(null);
+    }
+
+    private void pickBook(Uri initialFolder) {
         Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
                 .addCategory(Intent.CATEGORY_OPENABLE);
+        if (initialFolder != null) {
+            picker.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, initialFolder);
+        }
         startActivityForResult(picker, PICK_BOOK);
     }
 
-    @Override protected void onActivityResult(int request, int result, Intent data) {
+        @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == PICK_BOOK && result == RESULT_OK && data != null) open(data.getData());
     }
@@ -355,5 +352,3 @@ public final class ReaderActivity extends Activity {
         @Override public void onNothingSelected(AdapterView<?> parent) {}
     }
 }
-
-

@@ -11,7 +11,7 @@ Android 8 or newer is required. EPUB and UTF-8 TXT work on supported Android ver
 ## Bring books from Kindle
 
 - For personal books, choose Import file and select the original EPUB, PDF, or TXT from Downloads or another folder you can browse in Files.
-- For eligible Amazon purchases, tap Kindle account and Open Amazon. Sign in on Amazon, download the EPUB or PDF from Manage Your Content and Devices, then import it. The button opens Amazon US in your browser. Use your local Amazon storefront if your library lives there.
+- For eligible Amazon purchases, download the EPUB or PDF from Manage Your Content and Devices in your browser. Then tap Import Kindle document to open Downloads. Android keeps the Kindle app's private downloads outside the file picker.
 - For compatible titles available only in Kindle, open the book there and choose Aa > More > Assistive Reader.
 
 Choose an installed offline voice and press Play. If the list is empty, install voice data under your phone's text-to-speech settings, then reopen Offline Reader. On-device playback can be checked in airplane mode.
