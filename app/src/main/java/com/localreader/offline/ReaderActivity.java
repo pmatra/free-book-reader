@@ -19,12 +19,16 @@ import java.util.concurrent.*;
 
 public final class ReaderActivity extends Activity {
     private static final int PICK_BOOK = 1;
+    private static final int MANAGE_VOICES = 2;
     private final ExecutorService imports = Executors.newSingleThreadExecutor();
     private final List<Voice> voices = new ArrayList<>();
     private TextToSpeech speech;
     private TextView title, passage, status;
-    private Spinner voicePicker;
-    private Button play;
+    private Spinner enginePicker, voicePicker;
+    private final List<String> engineNames = new ArrayList<>();
+    private String engineName;
+    private int engineRequest;
+    private Button play, preview;
     private String book = "";
     private int position, end, generation, importRequest;
     private boolean playing;
@@ -55,6 +59,15 @@ public final class ReaderActivity extends Activity {
         reader.addView(passage);
         screen.addView(reader, new LinearLayout.LayoutParams(-1, 0, 1));
 
+        screen.addView(label("Speech engine", 14));
+        enginePicker = new Spinner(this);
+        enginePicker.setContentDescription("Speech engine");
+        screen.addView(enginePicker);
+
+        LinearLayout voiceActions = row(screen);
+        button(voiceActions, "Manage voices", this::manageVoices);
+        preview = button(voiceActions, "Preview", this::previewVoice);
+
         screen.addView(label("Offline voice", 14));
         voicePicker = new Spinner(this);
         screen.addView(voicePicker);
@@ -75,8 +88,7 @@ public final class ReaderActivity extends Activity {
         button(controls, "Next", () -> move(true));
         restore();
         display();
-        speech = new TextToSpeech(this, result -> getWindow().getDecorView().post(
-                () -> setupVoices(result)));
+        loadEngine(settings().getString("engine", ""));
         receive(getIntent());
     }
 
@@ -147,6 +159,7 @@ public final class ReaderActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == MANAGE_VOICES) loadEngine(engineName);
         if (request == PICK_BOOK && result == RESULT_OK && data != null) open(data.getData());
     }
 
@@ -206,6 +219,97 @@ public final class ReaderActivity extends Activity {
         display();
     }
 
+    private void loadEngine(String name) {
+        pause();
+        if (speech != null) speech.shutdown();
+        engineName = name;
+        voices.clear();
+        voicePicker.setAdapter(adapter(Collections.emptyList()));
+        display();
+        status.setText("Loading offline voices...");
+        int request = ++engineRequest;
+        speech = new TextToSpeech(this, result -> getWindow().getDecorView().post(() -> {
+            if (isDestroyed() || request != engineRequest) return;
+            setupEngines();
+            if (request == engineRequest) setupVoices(result);
+        }), name.isEmpty() ? null : name);
+    }
+
+    private void setupEngines() {
+        List<String> labels = new ArrayList<>();
+        labels.add("Android default");
+        engineNames.clear();
+        engineNames.add("");
+        List<TextToSpeech.EngineInfo> installed = new ArrayList<>(speech.getEngines());
+        installed.sort(Comparator.comparing(info -> info.label, String.CASE_INSENSITIVE_ORDER));
+        for (TextToSpeech.EngineInfo info : installed) {
+            labels.add(info.label);
+            engineNames.add(info.name);
+        }
+        int selected = engineNames.indexOf(engineName);
+        if (selected < 0) {
+            settings().edit().remove("engine").apply();
+            loadEngine("");
+            return;
+        }
+        enginePicker.setOnItemSelectedListener(null);
+        enginePicker.setAdapter(adapter(labels));
+        enginePicker.setSelection(selected);
+        enginePicker.setOnItemSelectedListener(new Selection() {
+            @Override public void selected(int index) {
+                String choice = engineNames.get(index);
+                if (choice.equals(engineName)) return;
+                settings().edit().putString("engine", choice).apply();
+                loadEngine(choice);
+            }
+        });
+    }
+
+    private void manageVoices() {
+        pause();
+        new AlertDialog.Builder(this)
+                .setTitle("Manage voices")
+                .setMessage("Download voice data for the selected engine. You can install additional speech engines separately and select them here.")
+                .setPositiveButton("Install voice data", (dialog, which) -> installVoiceData())
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void installVoiceData() {
+        String selected = engineName;
+        if (selected.isEmpty() && speech != null) selected = speech.getDefaultEngine();
+        Intent install = new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA);
+        if (selected != null && !selected.isEmpty()) install.setPackage(selected);
+        try {
+            startActivityForResult(install, MANAGE_VOICES);
+        } catch (ActivityNotFoundException | SecurityException error) {
+            new AlertDialog.Builder(this)
+                    .setMessage("Open Android settings and search for Text-to-speech output. Voice downloads depend on the speech engine.")
+                    .setPositiveButton("Open settings", (dialog, which) -> startActivityForResult(
+                            new Intent(android.provider.Settings.ACTION_SETTINGS), MANAGE_VOICES))
+                    .setNegativeButton("Close", null)
+                    .show();
+        }
+    }
+
+    private void previewVoice() {
+        pause();
+        int index = voicePicker.getSelectedItemPosition();
+        if (index < 0 || index >= voices.size()) return;
+        int limit = Math.min(end, position + 160);
+        if (limit < end && Character.isLowSurrogate(book.charAt(limit))) limit--;
+        String sample = book.isEmpty() || position == book.length()
+                ? "This is a preview of the selected voice. You can also import a book to hear a sample from it."
+                : book.substring(position, limit);
+        if (!applyVoice(index) || speech.speak(sample, TextToSpeech.QUEUE_FLUSH, null,
+                "preview-" + generation) != TextToSpeech.SUCCESS) voiceError();
+    }
+
+    private boolean applyVoice(int index) {
+        return speech.setVoice(voices.get(index)) == TextToSpeech.SUCCESS
+                && speech.setSpeechRate(rate) == TextToSpeech.SUCCESS;
+    }
+
     private void setupVoices(int result) {
         if (isDestroyed() || speech == null) return;
         Set<Voice> installed = result == TextToSpeech.SUCCESS ? speech.getVoices() : null;
@@ -222,8 +326,10 @@ public final class ReaderActivity extends Activity {
                 .thenComparing(Voice::getName));
         List<String> labels = new ArrayList<>();
         for (Voice voice : voices) labels.add(voice.getLocale().getDisplayName() + " / " + voice.getName());
+        voicePicker.setOnItemSelectedListener(null);
         voicePicker.setAdapter(adapter(labels));
-        String saved = settings().getString("voice", "");
+        String voiceKey = engineName.isEmpty() ? "voice" : "voice:" + engineName;
+        String saved = settings().getString(voiceKey, "");
         int selected = 0;
         for (int i = 0; i < voices.size(); i++) {
             if (voices.get(i).getLocale().equals(Locale.getDefault())) selected = i;
@@ -234,7 +340,7 @@ public final class ReaderActivity extends Activity {
         voicePicker.setSelection(selected);
         voicePicker.setOnItemSelectedListener(new Selection() {
             @Override public void selected(int index) {
-                settings().edit().putString("voice", voices.get(index).getName()).apply();
+                if (index < voices.size()) settings().edit().putString(voiceKey, voices.get(index).getName()).apply();
             }
         });
         status.setText(voices.isEmpty() ? "Install an offline voice in Android text-to-speech settings."
@@ -253,7 +359,8 @@ public final class ReaderActivity extends Activity {
             }
             @Override public void onError(String id) {
                 runOnUiThread(() -> {
-                    if (playing && id.equals(Integer.toString(generation))) voiceError();
+                    if ((playing && id.equals(Integer.toString(generation)))
+                            || id.equals("preview-" + generation)) voiceError();
                 });
             }
         });
@@ -275,6 +382,7 @@ public final class ReaderActivity extends Activity {
         end = boundary(book, position);
         passage.setText(book.isEmpty() ? "Import an EPUB, text PDF, or TXT file."
                 : position == book.length() ? "End of book" : book.substring(position, end));
+        preview.setEnabled(!voices.isEmpty());
         play.setEnabled(!book.isEmpty() && !voices.isEmpty());
         play.setText(playing ? "Pause" : "Play");
     }
@@ -320,8 +428,7 @@ public final class ReaderActivity extends Activity {
     private void speak() {
         display();
         int index = voicePicker.getSelectedItemPosition();
-        if (index < 0 || speech.setVoice(voices.get(index)) != TextToSpeech.SUCCESS
-                || speech.setSpeechRate(rate) != TextToSpeech.SUCCESS
+        if (index < 0 || index >= voices.size() || !applyVoice(index)
                 || speech.speak(book.substring(position, end), TextToSpeech.QUEUE_FLUSH,
                 null, Integer.toString(++generation)) != TextToSpeech.SUCCESS) {
             voiceError();
@@ -355,5 +462,3 @@ public final class ReaderActivity extends Activity {
         @Override public void onNothingSelected(AdapterView<?> parent) {}
     }
 }
-
-
