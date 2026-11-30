@@ -20,7 +20,8 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Install Android SDK platform
-        run: "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;34.0.0"
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;34.0.0"
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Upload installable APK
@@ -29,4 +30,5 @@ jobs:
           name: OfflineReader-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
 
