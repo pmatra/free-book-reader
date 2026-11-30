@@ -75,8 +75,14 @@
   const selection = getSelection();
   const selected = selection && selection.anchorNode &&
       !selection.anchorNode.parentElement?.closest(excluded) ? selection.toString().trim() : '';
+  // Font-specific character codes have no usable pronunciation in Android TTS.
+  function needsScan(text) {
+    const encoded = text.match(/[\uE000-\uF8FF\uFFFD]/g);
+    return encoded && encoded.length >= 3 && encoded.length * 8 >= text.length;
+  }
+  if (selected && needsScan(selected)) return {state:'unavailable'};
   if (selected) return {state:'text', text:selected.slice(0,12000)};
   collect(document,{left:0,top:0,right:innerWidth,bottom:innerHeight},0);
   const text = parts.join(' ').trim();
-  return text.length >= 40 ? {state:'text',text} : {state:'unavailable'};
+  return text.length >= 40 && !needsScan(text) ? {state:'text',text} : {state:'unavailable'};
 })
