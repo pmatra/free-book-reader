@@ -1,10 +1,13 @@
 package com.localreader.offline;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.GestureDetector;
+import android.view.MotionEvent;
 import android.view.PixelCopy;
 import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.text.TextRecognition;
@@ -25,6 +28,7 @@ import java.util.*;
 
 public final class KindleWebActivity extends Activity {
     private static final String LIBRARY = "https://read.amazon.com/";
+    private static final String KINDLE_VOICE = "kindle_voice";
     private WebView web;
     private TextView status;
     private KindleShelf shelf;
@@ -34,6 +38,7 @@ public final class KindleWebActivity extends Activity {
     private CheckBox continuous;
     private boolean awaitingNewText;
     private TextToSpeech speech;
+    private final List<Voice> offlineVoices = new ArrayList<>();
     private Voice voice;
     private String script, lastPage = "";
     private int request;
@@ -45,6 +50,7 @@ public final class KindleWebActivity extends Activity {
         screen.setOrientation(LinearLayout.VERTICAL);
         LinearLayout controls = new LinearLayout(this);
         screen.addView(controls);
+        button(controls, "Home", this::finish);
         button(controls, "Library", () -> { stopReading(); shelf.show(); });
         button(controls, "Read page", this::readPage);
         button(controls, "Stop", () -> {
@@ -76,6 +82,23 @@ public final class KindleWebActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        GestureDetector pageTaps = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDown(MotionEvent event) { return true; }
+
+            @Override public boolean onSingleTapConfirmed(MotionEvent event) {
+                if (!hasWindowFocus() || isFinishing() || isDestroyed() || !isBookOpen()) return false;
+                // Kindle uses the side margins for page turns and the top and bottom for its controls.
+                float margin = 48 * getResources().getDisplayMetrics().density;
+                if (event.getX() < web.getWidth() * 0.2f || event.getX() > web.getWidth() * 0.8f
+                        || event.getY() < margin || event.getY() > web.getHeight() - margin) return false;
+                showVoicePicker();
+                return true;
+            }
+        });
+        web.setOnTouchListener((view, event) -> {
+            pageTaps.onTouchEvent(event);
+            return false;
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest link) {
                 return link.isForMainFrame() && !amazonSite(link.getUrl());
@@ -107,6 +130,10 @@ public final class KindleWebActivity extends Activity {
     private void button(LinearLayout controls, String label, Runnable action) {
         Button button = new Button(this);
         button.setText(label);
+        button.setAllCaps(false);
+        button.setTextSize(12);
+        int padding = Math.round(4 * getResources().getDisplayMetrics().density);
+        button.setPadding(padding, button.getPaddingTop(), padding, button.getPaddingBottom());
         button.setOnClickListener(view -> action.run());
         controls.addView(button, new LinearLayout.LayoutParams(0, -2, 1));
     }
@@ -124,30 +151,70 @@ public final class KindleWebActivity extends Activity {
         return amazonSite(uri) && "read.amazon.com".equals(uri.getHost());
     }
 
+    private boolean isBookOpen() {
+        if (!kindleOrigin()) return false;
+        Uri uri = Uri.parse(web.getUrl());
+        List<String> path = uri.getPathSegments();
+        return !shelf.activeBook().isEmpty() || uri.getQueryParameter("asin") != null
+                || (!path.isEmpty() && ("reader".equals(path.get(0)) || "sample".equals(path.get(0))));
+    }
+
+    private void showVoicePicker() {
+        AlertDialog.Builder picker = new AlertDialog.Builder(this).setTitle("Offline voice")
+                .setNegativeButton("Close", null);
+        if (offlineVoices.isEmpty()) {
+            picker.setMessage("Install an offline voice in Android text-to-speech settings, then reopen the app.");
+        } else {
+            String[] labels = new String[offlineVoices.size()];
+            for (int i = 0; i < labels.length; i++) {
+                Voice option = offlineVoices.get(i);
+                labels[i] = option.getLocale().getDisplayName() + " / " + option.getName();
+            }
+            picker.setSingleChoiceItems(labels, offlineVoices.indexOf(voice), (dialog, index) -> {
+                Voice selected = offlineVoices.get(index);
+                dialog.dismiss();
+                if (selected.equals(voice)) return;
+                if (speech.setVoice(selected) != TextToSpeech.SUCCESS) {
+                    Toast.makeText(this, "Could not switch to this voice.", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                stopReading();
+                voice = selected;
+                getSharedPreferences("reader", MODE_PRIVATE).edit()
+                        .putString(KINDLE_VOICE, selected.getName()).apply();
+                status.setText("Voice changed. Tap Read page to continue.");
+            });
+        }
+        picker.show();
+    }
+
     private void configureVoice(int result) {
         if (isDestroyed() || result != TextToSpeech.SUCCESS) return;
         Set<Voice> voices = speech.getVoices();
         if (voices == null) return;
-        String preferred = getIntent().getStringExtra("voice");
-        List<Voice> ranked = new ArrayList<>();
+        String homeVoice = getIntent().getStringExtra("voice");
+        String preferred = getSharedPreferences("reader", MODE_PRIVATE).getString(KINDLE_VOICE, homeVoice);
         for (Voice option : voices) {
             if (!option.isNetworkConnectionRequired() && (option.getFeatures() == null
                     || !option.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))) {
-                ranked.add(option);
+                offlineVoices.add(option);
             }
         }
-        ranked.sort(Comparator.comparingInt((Voice option) -> {
+        offlineVoices.sort(Comparator.comparingInt((Voice option) -> {
             if (option.getName().equals(preferred)) return 0;
-            if (option.getLocale().equals(Locale.getDefault())) return 1;
-            if (option.getLocale().getLanguage().equals(Locale.getDefault().getLanguage())) return 2;
-            return 3;
+            if (option.getName().equals(homeVoice)) return 1;
+            if (option.getLocale().equals(Locale.getDefault())) return 2;
+            if (option.getLocale().getLanguage().equals(Locale.getDefault().getLanguage())) return 3;
+            return 4;
         }).thenComparing(Voice::getName));
-        for (Voice option : ranked) {
+        for (Voice option : offlineVoices) {
             if (speech.setVoice(option) == TextToSpeech.SUCCESS) {
                 voice = option;
                 break;
             }
         }
+        offlineVoices.sort(Comparator.comparing((Voice option) -> option.getLocale().getDisplayName())
+                .thenComparing(Voice::getName));
         speech.setSpeechRate(getIntent().getFloatExtra("rate", 1f));
         speech.setOnUtteranceProgressListener(new UtteranceProgressListener() {
             @Override public void onStart(String id) {

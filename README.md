@@ -8,13 +8,22 @@ An Android reader that uses installed offline text-to-speech voices for local bo
 2. The app discovers books as Amazon loads library tiles. Use Browse Amazon and scroll to load more titles. Tap Library to pick a discovered book by title and author. This picker uses the titles Amazon currently displays and shows the last visible Kindle page or location for each book. When reopening, the app tries to return to a matching rendered footer. If Kindle opens elsewhere, it displays the saved place for reference. Pressing Read page adopts your current position. Narration can resume from the last speech segment when the page text still matches.
 3. Tap Read page after the page renders. When Kindle exposes no usable page text, the app scans the visible book page with bundled on-device text recognition for Latin-script languages. Speech uses an installed offline Android voice.
 4. Enable Read next page automatically to continue when a visible next-page control is available. You can also turn pages in Kindle and tap Read page yourself. The app reports when it sees the same text twice. Use Stop to interrupt narration.
-5. To check compatibility, try several adjacent pages in at least two books and compare what is spoken with what is shown. If the page contains no detectable text, try selecting a passage and tapping Read page again.
+5. Tap the center of an open Kindle page to pick a different offline voice. Tap **Read page** to continue with that voice. Tap **Home** to return to the app's start screen.
+6. To check compatibility, try several adjacent pages in at least two books and compare what is spoken with what is shown. If the page contains no detectable text, try selecting a passage and tapping Read page again.
 
 Amazon handles sign-in inside the web view. The app does not save narrated Kindle text to its local book library.
 
 ## Local files
 
 Use Import file for EPUB and UTF-8 TXT on Android 8 and later. Text-based PDF files require Android 15 or later. Choose an installed offline voice, then press Play.
+
+## Add offline voices
+
+1. In Android **Settings**, search for **Text-to-speech output**.
+2. Tap the gear next to **Preferred engine**, then tap **Install voice data**. Download the language or accent you want.
+3. Close and reopen Free Book Reader. Pick a voice under **Offline voice** on the home screen, or tap the center of an open Kindle page to choose a voice for Kindle.
+
+For more choices, install an Android text-to-speech engine from Google Play and select it as your **Preferred engine**. The app lists its installed offline voices. [Android text-to-speech help](https://support.google.com/accessibility/android/answer/6006983?hl=en)
 
 ## Build
 
