@@ -92,8 +92,7 @@ public final class KindleWebActivity extends Activity {
             }
         });
         speech = new TextToSpeech(this, result -> web.post(() -> configureVoice(result)));
-        web.loadUrl(LIBRARY);
-        if (shelf.hasBooks()) shelf.show();
+        shelf.show();
     }
 
     private String asset(int resource) throws IOException {

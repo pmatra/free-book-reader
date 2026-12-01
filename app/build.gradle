@@ -4,10 +4,11 @@ android {
     compileSdk 35
     defaultConfig {
         applicationId 'com.localreader.offline'
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         minSdk 26
         targetSdk 34
-        versionCode 9
-        versionName '1.3.2'
+        versionCode 10
+        versionName '1.4.0'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -16,6 +17,8 @@ android {
 }
 
 dependencies {
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
     implementation 'com.google.mlkit:text-recognition:16.0.1'
 }
 abstract class GenerateNotices extends DefaultTask {

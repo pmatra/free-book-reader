@@ -1,14 +1,17 @@
-# Application assessment for v1.3.2
+# Application assessment for v1.4.0
 
-Free Book Reader is suitable for device testing as a personal Android reader. Its local book mode supports EPUB, TXT and text-based PDF on supported Android versions. Kindle mode depends on the markup Amazon presents to a signed-in browser. The Chrome regression exercises two synthetic image-backed pages. Signed-in playback, page turns, position restoration and voice behavior still need testing on a physical Android device.
+## Updates and saved positions
 
-## Distribution findings
+The main-branch workflow builds the release variant, signs it with a persistent PKCS12 key from a GitHub Actions secret, and checks its certificate against a pinned SHA-256 digest before publishing an APK. Builds from v1.3.2 and earlier used temporary debug certificates. Moving from one of those builds requires a final uninstall, which deletes its app-private data. Subsequent releases signed by this key can update the app in place.
 
-- The APK is debug-signed by a temporary GitHub Actions runner. Different signing certificates prevent in-place upgrades between these builds. Uninstalling the prior build clears the device-local shelf and saved positions. A stable signing identity is needed for ongoing installs that preserve data.
-- Shelf metadata and reading positions are kept in one app-private preferences store on the phone. Switching Amazon accounts can leave previously discovered titles visible in the local shelf.
-- Local imports keep the current book text in app-private storage. Kindle scanning uses bundled ML Kit text recognition. Google's terms describe on-device image processing and the collection of SDK performance and usage metrics. The in-app notices explain this distinction.
-- The original source carries the MIT license. The distribution retains Read Aloud's MIT copyright notice, the Apache 2.0 text, published license declarations for the resolved runtime components, and notices found in the SDK archives. Amazon services, books, speech engines and Google SDK/model terms have separate rights holders.
+The Android settings file shared_prefs/book_positions.xml stores local character offsets by content fingerprint and Kindle position labels and speech segments by book ID. The file is private to the installation. Reimporting the same text restores its offset. A changed edition gets a separate position. Compatible installs migrate their previously saved current-book position and adopt older Kindle bookmarks when the current library confirms the book.
+
+## Kindle shelf and privacy
+
+The picker builds its title and author list from Amazon's currently loaded library. It rechecks open pickers and dismisses them on navigation or when displayed titles disappear. The settings file stores book positions on this device. Accounts on the same phone that can open the same book share its local bookmark. The app stores imported text in its private files directory and processes page images using ML Kit on the device. The Licenses screen includes the SDK's metrics disclosure.
 
 ## Verification scope
 
-The build runs a Chrome fixture and assembles the Android debug variant. The release asset is checked for the application and upstream MIT texts, dependency inventory and embedded SDK notices. This assessment covers the reviewed source and that APK. Store submission, marketplace distribution terms and the rights to individual books require separate review for the intended distribution.
+CI exercises image-based reading in Chrome and persisted positions on an Android emulator before signing. Real-account Kindle navigation, Amazon position labels, and speech quality still depend on Amazon's reader and the phone's installed engine. A signed-in physical Android phone is required for the remaining end-to-end check.
+
+The original code is MIT-licensed. The APK carries the dependency inventory and third-party notices.

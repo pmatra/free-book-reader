@@ -25,7 +25,9 @@ public final class ReaderActivity extends Activity {
     private TextView title, passage, status;
     private Spinner voicePicker;
     private Button play;
-    private String book = "";
+    private String book = "", bookKey = "";
+    private BookPositions positions;
+    private int spokenOffset;
     private int position, end, generation, importRequest;
     private boolean playing;
     private float rate = 1f;
@@ -80,6 +82,7 @@ public final class ReaderActivity extends Activity {
         button(controls, "Previous", () -> move(false));
         play = button(controls, "Play", this::toggle);
         button(controls, "Next", () -> move(true));
+        positions = new BookPositions(this);
         restore();
         display();
         speech = new TextToSpeech(this, result -> getWindow().getDecorView().post(
@@ -98,7 +101,11 @@ public final class ReaderActivity extends Activity {
         } catch (IOException ignored) {
             status.setText("The saved book could not be opened.");
         }
-        position = Math.max(0, Math.min(book.length(), settings().getInt("position", 0)));
+        if (!book.isEmpty()) {
+            bookKey = BookPositions.localKey(book);
+            position = positions.local(bookKey, book.length(), settings().getInt("position", 0));
+            positions.saveLocal(bookKey, position);
+        }
         title.setText(book.isEmpty() ? "Choose a book to listen" : settings().getString("title", "Imported book"));
     }
 
@@ -201,7 +208,8 @@ public final class ReaderActivity extends Activity {
         }
         pause();
         book = text;
-        position = 0;
+        bookKey = BookPositions.localKey(text);
+        position = positions.local(bookKey, text.length(), 0);
         settings().edit().putString("title", name).putInt("position", position).apply();
         title.setText(name);
         status.setText("Book imported");
@@ -243,6 +251,14 @@ public final class ReaderActivity extends Activity {
                 : "Offline voices ready");
         speech.setOnUtteranceProgressListener(new UtteranceProgressListener() {
             @Override public void onStart(String id) {}
+            @Override public void onRangeStart(String id, int start, int finish, int frame) {
+                runOnUiThread(() -> {
+                    if (playing && id.equals(Integer.toString(generation))) {
+                        spokenOffset = Math.min(end, position + start);
+                        positions.saveLocal(bookKey, spokenOffset);
+                    }
+                });
+            }
             @Override public void onDone(String id) {
                 runOnUiThread(() -> {
                     if (!playing || !id.equals(Integer.toString(generation))) return;
@@ -282,7 +298,7 @@ public final class ReaderActivity extends Activity {
     }
 
     private void savePosition() {
-        settings().edit().putInt("position", position).apply();
+        positions.saveLocal(bookKey, position);
     }
 
     private void move(boolean forward) {
@@ -320,6 +336,7 @@ public final class ReaderActivity extends Activity {
     }
 
     private void speak() {
+        spokenOffset = position;
         display();
         int index = voicePicker.getSelectedItemPosition();
         if (index < 0 || speech.setVoice(voices.get(index)) != TextToSpeech.SUCCESS
@@ -336,6 +353,7 @@ public final class ReaderActivity extends Activity {
     }
 
     private void pause() {
+        if (playing && position < end) position = Math.max(position, spokenOffset);
         playing = false;
         generation++;
         if (speech != null) speech.stop();

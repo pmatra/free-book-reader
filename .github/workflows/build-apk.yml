@@ -30,11 +30,40 @@ jobs:
           curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8890/tests/kindle-image.html -o /dev/null
           google-chrome --headless --no-sandbox --disable-gpu --virtual-time-budget=10000 --dump-dom http://127.0.0.1:8890/tests/kindle-image.html > /tmp/kindle-result.html
           grep -F '<output id="result">PASS</output>' /tmp/kindle-result.html
-      - name: Build debug APK
-        run: gradle --no-daemon :app:assembleDebug
-      - name: Upload installable APK
+      - name: Build Android APKs
+        run: gradle --no-daemon :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-free-book-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test persisted positions on Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          script: gradle :app:connectedDebugAndroidTest
+      - name: Sign and verify APK
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          SIGNER: ${{ secrets.ANDROID_RELEASE_SIGNER }}
+        run: |
+          set -euo pipefail
+          umask 077
+          store=$(mktemp)
+          trap 'rm -f "$store"' EXIT
+          printf '%s' "${SIGNER%%$'\n'*}" | base64 --decode > "$store"
+          export ANDROID_KEY_PASSWORD="${SIGNER#*$'\n'}"
+          unset SIGNER
+          signer="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          "$signer" sign --ks "$store" --ks-type PKCS12 --ks-key-alias reader --ks-pass env:ANDROID_KEY_PASSWORD --out FreeBookReader.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$signer" verify --verbose --print-certs FreeBookReader.apk | tee "$RUNNER_TEMP/reader-cert.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 3cf864f5f81924513713b89ecf2867c299366d368696fdabdd437d62d7fb8b1c' "$RUNNER_TEMP/reader-cert.txt"
+      - name: Upload signed APK
+        if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: FreeBookReader-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: FreeBookReader.apk
           if-no-files-found: error
