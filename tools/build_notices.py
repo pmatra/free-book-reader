@@ -6,13 +6,13 @@ from pathlib import Path
 import re
 import sys
 import zipfile
-import xml.etree.ElementTree as ET
 
 root = Path(__file__).resolve().parents[1]
 manifest, output = map(Path, sys.argv[1:])
 output.mkdir(parents=True, exist_ok=True)
 texts = {}
-components = []
+components = {}
+reviewed = json.loads((root / "licenses/runtime-licenses.json").read_text())
 
 def add_text(label, raw):
     body = raw.decode("utf-8-sig", errors="replace").strip()
@@ -45,19 +45,13 @@ apache = add_text("Apache License 2.0", (root / "licenses/Apache-2.0.txt").read_
 for artifact in json.loads(manifest.read_text()):
     coordinate, path = artifact["id"], Path(artifact["path"])
     refs = set()
-    pom_dir = path.parent.parent
-    declared = []
-    for pom in pom_dir.glob("*/*.pom"):
-        for tag in ET.parse(pom).getroot().findall("{*}licenses/{*}license"):
-            item = " ".join((tag.findtext("{*}name") or "", tag.findtext("{*}url") or "")).strip()
-            if item and item not in declared:
-                declared.append(item)
-            if "apache" in item.lower() and "2" in item:
-                refs.add(("Apache License 2.0", apache))
+    declared = reviewed[coordinate]["terms"]
+    if any("apache" in item.lower() and "2" in item for item in declared):
+        refs.add(("Apache License 2.0", apache))
     if zipfile.is_zipfile(path):
         with zipfile.ZipFile(path) as z:
             licenses(z, refs)
-    components.append((coordinate, declared, sorted(refs)))
+    components.setdefault(coordinate, set()).update(refs)
     print("LICENSE INVENTORY", coordinate, declared, len(refs))
 
 def esc(value):
@@ -69,9 +63,10 @@ parts = ["<!doctype html><meta charset=utf-8><meta name=viewport content='width=
 for title, file in [("Free Book Reader", "LICENSE"), ("Third-party notices", "THIRD_PARTY_NOTICES.md"), ("Read Aloud", "licenses/Read-Aloud-MIT.txt")]:
     parts.append(f"<h2>{title}</h2><pre>{esc((root/file).read_text())}</pre>")
 parts.append("<h2>Bundled components</h2>")
-for coordinate, declared, refs in sorted(components):
+for coordinate, refs in sorted(components.items()):
+    declared = reviewed[coordinate]["terms"]
     parts.append(f"<details><summary>{esc(coordinate)}</summary><p>{esc(' / '.join(declared))}</p>")
-    for label, key in refs:
+    for label, key in sorted(refs):
         if key:
             parts.append(f'<div><a href="#n{key}">{esc(label)}</a></div>')
     parts.append("</details>")
