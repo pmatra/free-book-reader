@@ -41,7 +41,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-free-book-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Test persisted positions on Android
+      - name: Test bookmarks and Kindle navigation on Android
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
@@ -49,7 +49,7 @@ jobs:
           arch: x86_64
           disk-size: 2048M
           emulator-boot-timeout: 300
-          script: gradle :app:connectedDebugAndroidTest
+          script: gradle :app:connectedDebugAndroidTest || { cat app/build/outputs/androidTest-results/connected/debug/*/TEST-*.xml; exit 1; }
       - name: Sign and verify APK
         if: github.ref == 'refs/heads/main'
         shell: bash

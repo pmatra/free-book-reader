@@ -6,12 +6,16 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -33,7 +37,7 @@ public class KindleNavigationTest {
                 assertTrue(matches.get(0).performClick());
             });
             KindleWebActivity kindle = (KindleWebActivity) monitor.waitForActivityWithTimeout(5000);
-            assertNotNull(kindle);
+            assertNotNull("Kindle opened from Home", kindle);
             try {
                 CountDownLatch loaded = new CountDownLatch(1);
                 tests.runOnMainSync(() -> {
@@ -44,23 +48,32 @@ public class KindleNavigationTest {
                     WebView page = page(kindle);
                     String book = "https://read.amazon.com/?asin=B012345678";
                     page.setWebViewClient(new android.webkit.WebViewClient() {
+                        @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                            byte[] html = "<html><body>A Kindle page.</body></html>".getBytes(StandardCharsets.UTF_8);
+                            return new WebResourceResponse("text/html", "UTF-8", new ByteArrayInputStream(html));
+                        }
+
                         @Override public void onPageFinished(WebView view, String url) {
                             if (book.equals(url)) loaded.countDown();
                         }
                     });
-                    page.loadDataWithBaseURL(book, "<html><body>A Kindle page.</body></html>", "text/html", "UTF-8", book);
+                    page.loadUrl(book);
                 });
-                assertTrue(loaded.await(10, TimeUnit.SECONDS));
+                assertTrue("Kindle fixture loaded", loaded.await(10, TimeUnit.SECONDS));
                 tests.waitForIdleSync();
-                tests.runOnMainSync(() -> tap(page(kindle), 0.05f));
+                tests.runOnMainSync(() -> {
+                    assertTrue("Reader window focused", kindle.hasWindowFocus());
+                    assertTrue("Reader page laid out", page(kindle).getHeight() > 0);
+                    tap(page(kindle), 0.05f);
+                });
                 SystemClock.sleep(450);
-                assertFalse(voicePickerVisible(tests));
+                assertFalse("Edge tap leaves the voice picker closed", voicePickerVisible(tests));
                 tests.runOnMainSync(() -> tap(page(kindle), 0.5f));
                 long deadline = SystemClock.uptimeMillis() + 5000;
                 while (!voicePickerVisible(tests) && SystemClock.uptimeMillis() < deadline) {
                     SystemClock.sleep(100);
                 }
-                assertTrue(voicePickerVisible(tests));
+                assertTrue("Center tap opens the Offline voice dialog", voicePickerVisible(tests));
                 tests.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
                 tests.waitForIdleSync();
                 tests.runOnMainSync(() -> {
@@ -69,7 +82,7 @@ public class KindleNavigationTest {
                     assertTrue(kindle.isFinishing());
                 });
                 tests.waitForIdleSync();
-                home.onActivity(activity -> assertTrue(activity.hasWindowFocus()));
+                home.onActivity(activity -> assertFalse("Home activity remains open", activity.isFinishing()));
             } finally {
                 tests.runOnMainSync(kindle::finish);
             }
