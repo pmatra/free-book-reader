@@ -1,0 +1,31 @@
+<!doctype html><meta charset="utf-8"><title>Kindle image regression</title>
+<style>body{margin:0}img{display:block;width:200px;height:120px}</style>
+<div class="kg-full-page-img"><img id="book"></div><output id="result">pending</output>
+<script src="../app/src/main/res/raw/kindle_page.js" type="text/plain" id="source"></script>
+<script>
+async function test() {
+  const script = await (await fetch('../app/src/main/res/raw/kindle_page.js')).text();
+  const run = new Function('location', 'return ' + script)({
+    origin:'https://read.amazon.com', search:'?asin=B000000001', pathname:'/'
+  });
+  for (const color of ['red','blue']) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 200; canvas.height = 120;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = color; ctx.fillRect(0,0,200,120);
+    ctx.fillStyle = 'white'; ctx.fillText('Test Kindle page',30,60);
+    book.src = canvas.toDataURL();
+    await book.decode();
+    const page = run(false);
+    if (page.state !== 'image') throw Error('Page image missing');
+    const decoded = new Image();
+    decoded.src = 'data:image/jpeg;base64,' + page.image;
+    await decoded.decode();
+    ctx.drawImage(decoded,0,0);
+    const pixel = ctx.getImageData(10,10,1,1).data;
+    if (pixel[color === 'red' ? 0 : 2] < 240) throw Error('Stale page');
+  }
+  result.textContent = 'PASS';
+}
+test().catch(error => result.textContent = String(error));
+</script>

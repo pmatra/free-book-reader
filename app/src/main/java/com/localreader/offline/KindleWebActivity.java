@@ -220,6 +220,11 @@ public final class KindleWebActivity extends Activity {
                 String text = page.optString("text");
                 if ("library".equals(page.optString("state"))) {
                     status.setText("Open a book from the online Kindle library first.");
+                } else if ("image".equals(page.optString("state"))) {
+                    byte[] jpeg = android.util.Base64.decode(page.getString("image"), android.util.Base64.DEFAULT);
+                    Bitmap image = android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length);
+                    if (image == null) scanVisiblePage(current);
+                    else recognizeImage(current, image);
                 } else if (text.isEmpty()) {
                     scanVisiblePage(current);
                 } else {
@@ -236,6 +241,11 @@ public final class KindleWebActivity extends Activity {
     }
 
     private void scanVisiblePage(int current) {
+        copyWindow(current, 0);
+    }
+
+    private void copyWindow(int current, int attempt) {
+        if (!isCurrent(current)) return;
         Rect visible = new Rect();
         if (!web.getLocalVisibleRect(visible) || visible.width() < 2 || visible.height() < 2) {
             status.setText("The Kindle page is not visible. Open a book and try again.");
@@ -243,7 +253,11 @@ public final class KindleWebActivity extends Activity {
         }
         int[] location = new int[2];
         web.getLocationInWindow(location);
-        visible.offset(location[0], location[1]);
+        visible.offset(location[0] - web.getScrollX(), location[1] - web.getScrollY());
+        if (!visible.intersect(0, 0, getWindow().getDecorView().getWidth(), getWindow().getDecorView().getHeight())) {
+            status.setText("The book is outside the visible window. Bring its page into view and retry.");
+            return;
+        }
         float scale = Math.min(1f, 1800f / Math.max(visible.width(), visible.height()));
         Bitmap image = Bitmap.createBitmap(Math.max(1, Math.round(visible.width() * scale)),
                 Math.max(1, Math.round(visible.height() * scale)), Bitmap.Config.ARGB_8888);
@@ -252,31 +266,54 @@ public final class KindleWebActivity extends Activity {
             PixelCopy.request(getWindow(), visible, image, result -> {
                 if (!isCurrent(current) || result != PixelCopy.SUCCESS) {
                     image.recycle();
-                    if (isCurrent(current)) status.setText("The visible page could not be captured.");
+                    if (isCurrent(current)) captureFailure(current, attempt, result);
                     return;
                 }
-                if (recognizer == null) {
-                    recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
-                }
-                recognizer.process(InputImage.fromBitmap(image, 0)).addOnCompleteListener(task -> {
-                    image.recycle();
-                    if (!isCurrent(current)) return;
-                    if (!task.isSuccessful()) {
-                        status.setText("The on-device page scan failed. Tap Read page to retry.");
-                        return;
-                    }
-                    String text = task.getResult().getText().trim().replaceAll("\\s+", " ");
-                    if (text.length() < 8) {
-                        status.setText("No readable text found. Wait for the book page to load and try again.");
-                    } else {
-                        readDetectedText(text, true);
-                    }
-                });
+                recognizeImage(current, image);
             }, new Handler(Looper.getMainLooper()));
         } catch (IllegalArgumentException error) {
             image.recycle();
-            status.setText("The visible page could not be captured.");
+            captureFailure(current, attempt, PixelCopy.ERROR_SOURCE_NO_DATA);
         }
+    }
+
+    private void captureFailure(int current, int attempt, int result) {
+        boolean temporary = result == PixelCopy.ERROR_SOURCE_NO_DATA || result == PixelCopy.ERROR_TIMEOUT;
+        if (temporary && attempt < 2) {
+            web.postInvalidateOnAnimation();
+            web.postDelayed(() -> copyWindow(current, attempt + 1), 250L * (1 + attempt));
+            return;
+        }
+        String reason;
+        switch (result) {
+            case PixelCopy.ERROR_SOURCE_INVALID: reason = "unavailable or protected window"; break;
+            case PixelCopy.ERROR_SOURCE_NO_DATA: reason = "no rendered frame"; break;
+            case PixelCopy.ERROR_TIMEOUT: reason = "frame timed out"; break;
+            case PixelCopy.ERROR_DESTINATION_INVALID: reason = "invalid target bitmap"; break;
+            default: reason = "window copy error " + result;
+        }
+        status.setText("Page scan unavailable (" + reason + "). Try selecting a passage and tapping Read page.");
+    }
+
+    private void recognizeImage(int current, Bitmap image) {
+        status.setText("Recognizing the Kindle page on your device...");
+        if (recognizer == null) {
+            recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        }
+        recognizer.process(InputImage.fromBitmap(image, 0)).addOnCompleteListener(task -> {
+            image.recycle();
+            if (!isCurrent(current)) return;
+            if (!task.isSuccessful()) {
+                status.setText("The on-device page scan failed. Tap Read page to retry.");
+                return;
+            }
+            String text = task.getResult().getText().trim().replaceAll("\\s+", " ");
+            if (text.length() < 8) {
+                status.setText("No readable text found. Wait for the book page to load and try again.");
+            } else {
+                readDetectedText(text, true);
+            }
+        });
     }
 
     private void readDetectedText(String text, boolean scanned) {
