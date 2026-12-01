@@ -7,11 +7,21 @@
 <title>Free Book Reader · Give your books a voice</title>
 <link rel="stylesheet" href="./style.css">
 <script src="./script.js" defer></script>
+<style>
+  .faq { scroll-margin-top: 1rem; }
+  .faq details { background: #292029; border: 1px solid var(--line); border-radius: 16px; }
+  .faq summary { cursor: pointer; padding: 1rem 1.25rem; font-weight: 700; border-radius: 16px; }
+  .faq summary:hover { color: var(--accent); }
+  .faq details > ol, .faq details > p { margin: 0 1.25rem 1.25rem; color: var(--muted); }
+  .faq ol { padding-inline-start: 1.4rem; }
+  .faq li + li { margin-top: .55rem; }
+  .faq strong { color: var(--ink); }
+</style>
 </head>
 <body>
 <header class="shell top">
   <a class="brand" href="./"><span class="mark" aria-hidden="true">◒</span> Free Book Reader</a>
-  <nav aria-label="Main"><a href="#formats">Formats</a><a href="https://github.com/pmatra/free-book-reader/releases/latest">GitHub release</a></nav>
+  <nav aria-label="Main"><a href="#formats">Formats</a><a href="https://github.com/pmatra/free-book-reader/releases/latest">GitHub release</a><a href="#faq">FAQ</a></nav>
 </header>
 <main>
   <section class="shell hero" aria-labelledby="headline">
@@ -47,6 +57,18 @@
         <p class="note">Browsing your Kindle library requires an internet connection. Narration uses an installed offline voice.</p>
       </article>
     </div>
+  </section>
+  <section class="shell formats faq" id="faq" aria-labelledby="faq-title">
+    <h2 id="faq-title">FAQ</h2>
+    <details>
+      <summary>How to add extra voices</summary>
+      <ol>
+        <li>Open Android <strong>Settings</strong> and search for <strong>Text-to-speech output</strong>.</li>
+        <li>Open the gear menu beside <strong>Preferred engine</strong>, select <strong>Install voice data</strong>, and download the language or accent you want.</li>
+        <li>Close and reopen Free Book Reader. For local books, select <strong>Offline voice</strong> on the home screen. For Kindle, tap the center of an open page to choose a voice.</li>
+      </ol>
+      <p>For more options, install a text-to-speech engine from Google Play and set it as your <strong>Preferred engine</strong>. Free Book Reader will list the offline voices installed for that engine. <a href="https://support.google.com/accessibility/android/answer/6006983?hl=en">Android text-to-speech help</a></p>
+    </details>
   </section>
 </main>
 <footer class="shell footer"><span>Free Book Reader</span><a href="https://github.com/pmatra/free-book-reader">View source on GitHub</a></footer>
