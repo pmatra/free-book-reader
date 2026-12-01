@@ -27,6 +27,10 @@ public final class KindleWebActivity extends Activity {
     private static final String LIBRARY = "https://read.amazon.com/";
     private WebView web;
     private TextView status;
+    private KindleShelf shelf;
+    private String spokenBook = "", spokenDigest = "";
+    private int finalChunkStart;
+    private boolean resumeAudio;
     private CheckBox continuous;
     private boolean awaitingNewText;
     private TextToSpeech speech;
@@ -41,7 +45,7 @@ public final class KindleWebActivity extends Activity {
         screen.setOrientation(LinearLayout.VERTICAL);
         LinearLayout controls = new LinearLayout(this);
         screen.addView(controls);
-        button(controls, "Library", () -> web.loadUrl(LIBRARY));
+        button(controls, "Library", () -> { stopReading(); shelf.show(); });
         button(controls, "Read page", this::readPage);
         button(controls, "Stop", () -> {
             stopReading();
@@ -53,17 +57,18 @@ public final class KindleWebActivity extends Activity {
         status = new TextView(this);
         status.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
         screen.addView(status);
+        TextView bookHeading = new TextView(this);
+        screen.addView(bookHeading);
         status.setText("Sign in to Amazon and open a book to test narration.");
         web = new WebView(this);
         screen.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(screen);
-        try (InputStream file = getResources().openRawResource(R.raw.kindle_page);
-             ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[4096];
-            for (int count; (count = file.read(buffer)) != -1;) bytes.write(buffer, 0, count);
-            script = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+        try {
+            script = asset(R.raw.kindle_page);
+            shelf = new KindleShelf(this, web, bookHeading, asset(R.raw.kindle_library));
         } catch (IOException error) {
-            status.setText("Could not load the page text test.");
+            finish();
+            return;
         }
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -79,6 +84,7 @@ public final class KindleWebActivity extends Activity {
             @Override public void onPageStarted(WebView view, String url, Bitmap icon) {
                 stopReading();
                 lastPage = "";
+                shelf.navigating();
             }
 
             @Override public void onReceivedError(WebView view, WebResourceRequest page, WebResourceError error) {
@@ -87,6 +93,16 @@ public final class KindleWebActivity extends Activity {
         });
         speech = new TextToSpeech(this, result -> web.post(() -> configureVoice(result)));
         web.loadUrl(LIBRARY);
+        if (shelf.hasBooks()) shelf.show();
+    }
+
+    private String asset(int resource) throws IOException {
+        try (InputStream file = getResources().openRawResource(resource);
+             ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            for (int count; (count = file.read(buffer)) != -1;) bytes.write(buffer, 0, count);
+            return new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+        }
     }
 
     private void button(LinearLayout controls, String label, Runnable action) {
@@ -135,10 +151,18 @@ public final class KindleWebActivity extends Activity {
         }
         speech.setSpeechRate(getIntent().getFloatExtra("rate", 1f));
         speech.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-            @Override public void onStart(String id) {}
+            @Override public void onStart(String id) {
+                runOnUiThread(() -> {
+                    if (!id.startsWith(request + ":") || isDestroyed()) return;
+                    String suffix = id.substring(id.indexOf(':') + 1);
+                    int offset = suffix.equals("last") ? finalChunkStart : Integer.parseInt(suffix);
+                    shelf.saveOffset(spokenBook, spokenDigest, offset);
+                });
+            }
             @Override public void onDone(String id) {
                 runOnUiThread(() -> {
                     if (!isDestroyed() && id.equals(request + ":last")) {
+                        shelf.saveOffset(spokenBook, spokenDigest, 0);
                         if (continuous.isChecked()) {
                             turnPage();
                             return;
@@ -177,6 +201,8 @@ public final class KindleWebActivity extends Activity {
 
     private void readPage() {
         stopReading();
+        shelf.continueHere();
+        resumeAudio = true;
         detectPage();
     }
 
@@ -272,13 +298,18 @@ public final class KindleWebActivity extends Activity {
         status.setText(repeated ? "Reading the same detected text again."
                 : "Reading " + text.length() + (scanned ? " scanned" : " detected") + " characters aloud.");
         int max = Math.min(900, TextToSpeech.getMaxSpeechInputLength());
-        for (int start = 0; start < text.length();) {
+        spokenBook = shelf.activeBook();
+        spokenDigest = java.util.UUID.nameUUIDFromBytes(text.getBytes(StandardCharsets.UTF_8)).toString();
+        int saved = resumeAudio ? shelf.savedOffset(spokenBook, spokenDigest) : 0;
+        resumeAudio = false;
+        for (int start = saved >= 0 && saved < text.length() ? saved : 0; start < text.length();) {
             int end = Math.min(start + max, text.length());
             if (end < text.length()) {
                 int space = text.lastIndexOf(' ', end);
                 if (space > start) end = space + 1;
                 else if (Character.isLowSurrogate(text.charAt(end))) end--;
             }
+            if (end == text.length()) finalChunkStart = start;
             String id = request + ":" + (end == text.length() ? "last" : start);
             if (speech.speak(text.substring(start, end), TextToSpeech.QUEUE_ADD, null, id)
                     != TextToSpeech.SUCCESS) {
@@ -296,7 +327,13 @@ public final class KindleWebActivity extends Activity {
         if (speech != null) speech.stop();
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        if (shelf != null) shelf.start();
+    }
+
     @Override protected void onStop() {
+        if (shelf != null) shelf.stop();
         stopReading();
         super.onStop();
     }

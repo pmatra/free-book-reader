@@ -42,7 +42,7 @@ public final class ReaderActivity extends Activity {
 
         LinearLayout sources = row(screen);
         button(sources, "Import file", this::pickBook);
-        button(sources, "Kindle online", this::openKindle);
+        button(sources, "Kindle library", this::openKindle);
         title = label("", 21);
         screen.addView(title);
         status = label("Loading offline voices...", 14);
