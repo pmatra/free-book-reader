@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Listen to local ebooks and supported Kindle web pages with Free Book Reader for Android.">
+<title>Free Book Reader · Give your books a voice</title>
+<link rel="stylesheet" href="./style.css">
+<script src="./script.js" defer></script>
+</head>
+<body>
+<header class="shell top">
+  <a class="brand" href="./"><span class="mark" aria-hidden="true">◒</span> Free Book Reader</a>
+  <nav aria-label="Main"><a href="#formats">Formats</a><a href="https://github.com/pmatra/free-book-reader/releases/latest">GitHub release</a></nav>
+</header>
+<main>
+  <section class="shell hero" aria-labelledby="headline">
+    <div class="intro">
+      <p class="eyebrow">ANDROID · TEXT TO SPEECH</p>
+      <h1 id="headline">Give your books<br><em>a voice.</em></h1>
+      <p class="lede">Read with your ears. Import a local book or open a supported Kindle web page and listen with an installed offline Android voice.</p>
+      <a class="button" href="https://github.com/pmatra/free-book-reader/releases/latest">Download for Android</a>
+    </div>
+    <figure class="art">
+      <canvas width="640" height="480" aria-hidden="true"></canvas>
+      <button class="sample" type="button" hidden><span aria-hidden="true">▶</span> Play a sample</button>
+      <p class="sample-status" role="status"></p>
+    </figure>
+  </section>
+  <section class="shell formats" id="formats" aria-labelledby="formats-title">
+    <h2 id="formats-title">From page to playback</h2>
+    <div class="cards">
+      <article>
+        <p class="tag">LOCAL FILES</p>
+        <h3>Import a book</h3>
+        <p>Tap <strong>Import file</strong>, choose an installed offline voice, then press <strong>Play</strong>. Reimport a book to pick up from your saved place.</p>
+        <dl>
+          <div><dt>EPUB</dt><dd>Android 8+</dd></div>
+          <div><dt>UTF-8 TXT</dt><dd>Android 8+</dd></div>
+          <div><dt>Text-based PDF</dt><dd>Android 15+</dd></div>
+        </dl>
+      </article>
+      <article>
+        <p class="tag">KINDLE ONLINE</p>
+        <h3>Listen to Kindle pages</h3>
+        <p>Open <strong>Kindle library</strong>, sign in to Amazon, and choose a book. Tap <strong>Read page</strong> to narrate the visible page. Automatic page turning works when Kindle displays a next-page control.</p>
+        <p class="note">Browsing your Kindle library requires an internet connection. Narration uses an installed offline voice.</p>
+      </article>
+    </div>
+  </section>
+</main>
+<footer class="shell footer"><span>Free Book Reader</span><a href="https://github.com/pmatra/free-book-reader">View source on GitHub</a></footer>
+</body>
+</html>
