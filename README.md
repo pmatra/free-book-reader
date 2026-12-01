@@ -19,3 +19,7 @@ Use Import file for EPUB and UTF-8 TXT on Android 8 and later. Text-based PDF fi
 ## Build
 
 Open this folder in Android Studio using JDK 17 and Android SDK Platform 35. Use Gradle 8.9 and run gradle :app:assembleDebug, or download FreeBookReader-APK from a successful GitHub Actions run.
+
+## Licensing
+
+Original Free Book Reader code is available under the [MIT license](LICENSE). Third-party code and the bundled text recognition model have separate terms. See [third-party notices](THIRD_PARTY_NOTICES.md) or tap **Licenses** on the home screen for the build-specific list. Building the notices requires Python 3 on PATH as python3.

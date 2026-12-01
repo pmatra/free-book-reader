@@ -38,7 +38,14 @@ public final class ReaderActivity extends Activity {
         screen.setPadding(padding, padding, padding, padding);
         screen.setBackgroundColor(Color.rgb(246, 244, 236));
         setContentView(screen);
-        screen.addView(label("Free Book Reader", 29));
+        LinearLayout heading = row(screen);
+        heading.addView(label("Free Book Reader", 26), new LinearLayout.LayoutParams(0, -2, 2));
+        button(heading, "Licenses", () -> {
+            android.webkit.WebView notices = new android.webkit.WebView(this);
+            notices.loadUrl("file:///android_asset/licenses.html");
+            new AlertDialog.Builder(this).setTitle("Licenses").setView(notices)
+                    .setPositiveButton("Close", null).show();
+        });
 
         LinearLayout sources = row(screen);
         button(sources, "Import file", this::pickBook);
