@@ -41,7 +41,10 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
+          target: aosp_atd
           arch: x86_64
+          disk-size: 2048M
+          emulator-boot-timeout: 300
           script: gradle :app:connectedDebugAndroidTest
       - name: Sign and verify APK
         if: github.ref == 'refs/heads/main'
